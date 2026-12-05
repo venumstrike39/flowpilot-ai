@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "FlowPilot AI",
+    "slug": "flowpilot-ai",
+    "scheme": "flowpilot",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "backgroundColor": "#0B1020"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.flowpilot.ai",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0B1020"
+      },
+      "package": "com.flowpilot.ai"
+    },
+    "web": {},
+    "plugins": [
+      "expo-asset"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "883a6bdb-4238-43ba-8162-84db004d627b"
+      }
+    },
+    "owner": "aliimran0939"
+  }
+}
