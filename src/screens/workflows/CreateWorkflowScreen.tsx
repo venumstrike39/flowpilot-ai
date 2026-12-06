@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  TextInput, Alert,
+  View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackParamList } from '../../navigation/AppNavigator';
@@ -14,29 +13,29 @@ import { Input } from '../../components/common/Input';
 import { BottomSheet } from '../../components/common/BottomSheet';
 import { Toast, useToast } from '../../components/common/Toast';
 import { Header } from '../../components/common/Header';
+import { createWorkflow } from '../../lib/db';
+import { generateAIContent } from '../../lib/ai';
 
 type Nav = StackNavigationProp<RootStackParamList>;
-type Route = RouteProp<RootStackParamList, 'CreateWorkflow'>;
 
 const STEP_TYPES = [
-  { key: 'gen', label: 'Generate AI content', desc: 'Uses the AI provider to write text' },
-  { key: 'save', label: 'Save generated content', desc: 'Stores the result in your library' },
-  { key: 'act', label: 'Create activity record', desc: 'Adds an internal activity entry' },
+  { key: 'gen' as const, label: 'Generate AI content', desc: 'Uses the AI provider to write text' },
+  { key: 'save' as const, label: 'Save generated content', desc: 'Stores the result in your library' },
+  { key: 'act' as const, label: 'Create activity record', desc: 'Adds an internal activity entry' },
 ];
 
 export const CreateWorkflowScreen = () => {
   const { colors } = useTheme();
   const navigation = useNavigation<Nav>();
-  const route = useRoute<Route>();
   const insets = useSafeAreaInsets();
   const { toastMsg, toastVisible, showToast, hideToast } = useToast();
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [trigger, setTrigger] = useState('Manual trigger');
-  const [steps, setSteps] = useState<string[]>([]);
+  const [steps, setSteps] = useState<('gen' | 'save' | 'act')[]>([]);
   const [showSheet, setShowSheet] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
 
   const validate = () => {
@@ -48,19 +47,42 @@ export const CreateWorkflowScreen = () => {
     return Object.keys(e).length === 0;
   };
 
-  const handleSave = () => {
-    if (!validate()) return;
-    showToast('Saved as draft.');
-    setTimeout(() => navigation.goBack(), 800);
+  const handleSave = async () => {
+    if (!validate() || saving) return;
+    setSaving(true);
+    try {
+      const mappedSteps = steps.map(k => {
+        const meta = STEP_TYPES.find(s => s.key === k)!;
+        return { type: k, label: meta.label, description: meta.desc };
+      });
+      await createWorkflow(name.trim(), description.trim(), 'Manual trigger', mappedSteps);
+      showToast('Workflow saved!');
+      setTimeout(() => navigation.goBack(), 600);
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to save workflow.');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleTestRun = () => {
-    if (!validate()) return;
+  const handleTestRun = async () => {
+    if (!validate() || testing) return;
     setTesting(true);
-    setTimeout(() => {
+    try {
+      await generateAIContent({
+        feature: 'Social Media Caption',
+        topic: name.trim(),
+        platform: 'General',
+        tone: 'Friendly',
+        language: 'English',
+        length: 'Short',
+      });
+      showToast('Test execution succeeded! AI output generated.');
+    } catch {
+      showToast('Test failed. Check your connection.');
+    } finally {
       setTesting(false);
-      showToast('Test execution succeeded! All steps completed.');
-    }, 1000);
+    }
   };
 
   const moveStep = (i: number, dir: -1 | 1) => {
@@ -79,8 +101,10 @@ export const CreateWorkflowScreen = () => {
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.headerRow}>
           <Header title="Create Workflow" showBack />
-          <TouchableOpacity onPress={handleSave}>
-            <Text style={[styles.saveText, { color: colors.primary }]}>Save</Text>
+          <TouchableOpacity onPress={handleSave} disabled={saving}>
+            <Text style={[styles.saveText, { color: colors.primary }]}>
+              {saving ? 'Saving...' : 'Save'}
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -163,7 +187,7 @@ export const CreateWorkflowScreen = () => {
           </TouchableOpacity>
         </View>
 
-        <Button title="Save as Draft" onPress={handleSave} />
+        <Button title="Save Workflow" onPress={handleSave} loading={saving} />
       </ScrollView>
 
       <BottomSheet visible={showSheet} onClose={() => setShowSheet(false)} title="Add Step">

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity, Switch,
+  View, Text, StyleSheet, ScrollView, TouchableOpacity,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
@@ -12,7 +12,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { Input } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
 import { Toast, useToast } from '../../components/common/Toast';
-import { mockSignUp } from '../../lib/supabase';
+import { signUpWithEmail } from '../../lib/supabase';
 
 type Nav = StackNavigationProp<AuthStackParamList>;
 
@@ -51,10 +51,15 @@ export const SignUpScreen = () => {
     if (!validate()) return;
     setLoading(true);
     try {
-      const { user } = await mockSignUp(email.trim(), password, name.trim());
-      if (user) navigation.navigate('VerifyEmail', { email: email.trim() });
-    } catch {
-      showToast('Sign up failed. Please try again.');
+      const { user, session } = await signUpWithEmail(email.trim(), password, name.trim());
+      if (session && user) {
+        signIn(user);
+        (navigation as any).replace('MainTabs');
+      } else {
+        navigation.navigate('VerifyEmail', { email: email.trim() });
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Sign up failed. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -104,7 +109,6 @@ export const SignUpScreen = () => {
           error={errors.confirmPassword}
         />
 
-        {/* Terms checkbox */}
         <TouchableOpacity
           style={styles.termsRow}
           onPress={() => setAccepted(a => !a)}

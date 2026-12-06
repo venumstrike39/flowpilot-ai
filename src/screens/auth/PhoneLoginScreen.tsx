@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
   TextInput, KeyboardAvoidingView, Platform,
@@ -12,11 +12,11 @@ import { useTheme } from '../../hooks/useTheme';
 import { useAuth } from '../../hooks/useAuth';
 import { Button } from '../../components/common/Button';
 import { Toast, useToast } from '../../components/common/Toast';
-import { mockPhoneLogin, mockVerifyOtp } from '../../lib/supabase';
+import { formatPhoneE164, loginWithPhone, verifyPhoneOtp } from '../../lib/supabase';
 
 type Nav = StackNavigationProp<RootStackParamList>;
 
-const COUNTRY_CODE = '+92';
+const COUNTRY_CODES = ['+92', '+1', '+44', '+971', '+91', '+966'];
 
 export const PhoneLoginScreen = () => {
   const { colors } = useTheme();
@@ -25,40 +25,75 @@ export const PhoneLoginScreen = () => {
   const insets = useSafeAreaInsets();
   const { toastMsg, toastVisible, showToast, hideToast } = useToast();
 
+  const [countryCode, setCountryCode] = useState('+92');
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
   const [loading, setLoading] = useState(false);
   const [phoneError, setPhoneError] = useState('');
   const [otpError, setOtpError] = useState('');
+  const [cooldown, setCooldown] = useState(0);
 
-  const otpInputs = useRef<(TextInput | null)[]>([]);
+  const otpInputs = useRef<(any | null)[]>([]);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown(c => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  const cycleCountryCode = () => {
+    const idx = COUNTRY_CODES.indexOf(countryCode);
+    setCountryCode(COUNTRY_CODES[(idx + 1) % COUNTRY_CODES.length]);
+  };
 
   const handleSendOtp = async () => {
-    if (phone.trim().length < 10) {
-      setPhoneError('Enter a valid phone number.');
+    const digits = phone.replace(/\D/g, '');
+    if (digits.length < 9 || digits.length > 13) {
+      setPhoneError('Enter a valid phone number (e.g. 3001234567).');
       return;
     }
     setPhoneError('');
     setLoading(true);
-    await mockPhoneLogin(COUNTRY_CODE + phone.trim());
-    setLoading(false);
-    setStep('otp');
-    showToast('OTP sent! (Prototype: use any 6 digits)');
+    try {
+      const formatted = formatPhoneE164(countryCode, digits);
+      await loginWithPhone(formatted);
+      setStep('otp');
+      setCooldown(30);
+      showToast(`Verification code sent to ${formatted}`);
+    } catch (err: any) {
+      const msg = err?.message || 'Could not send OTP.';
+      if (msg.toLowerCase().includes('provider') || msg.toLowerCase().includes('sms')) {
+        setPhoneError('SMS provider (Twilio/MessageBird) is not enabled in Supabase Phone Auth.');
+      } else {
+        setPhoneError(msg);
+      }
+      showToast(msg);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleVerify = async () => {
     if (otp.length < 6) {
-      setOtpError('Enter the 6-digit OTP.');
+      setOtpError('Enter the 6-digit OTP code.');
       return;
     }
     setOtpError('');
     setLoading(true);
-    const { user } = await mockVerifyOtp(COUNTRY_CODE + phone, otp);
-    setLoading(false);
-    if (user) {
-      signIn({ id: user.id, email: '', name: 'Phone User' });
-      navigation.replace('MainTabs');
+    try {
+      const formatted = formatPhoneE164(countryCode, phone);
+      const { user } = await verifyPhoneOtp(formatted, otp);
+      if (user) {
+        signIn(user);
+        (navigation as any).replace('MainTabs');
+      }
+    } catch (err: any) {
+      const msg = err?.message || 'Invalid or expired OTP code.';
+      setOtpError(msg);
+      showToast(msg);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -71,7 +106,7 @@ export const PhoneLoginScreen = () => {
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <TouchableOpacity
             style={[styles.backBtn, { backgroundColor: colors.card }]}
-            onPress={() => navigation.goBack()}
+            onPress={() => (step === 'otp' ? setStep('phone') : navigation.goBack())}
           >
             <Ionicons name="chevron-back" size={20} color={colors.ink} />
           </TouchableOpacity>
@@ -79,15 +114,18 @@ export const PhoneLoginScreen = () => {
           <Text style={[styles.title, { color: colors.ink }]}>Phone Login</Text>
           <Text style={[styles.sub, { color: colors.secondary }]}>
             {step === 'phone'
-              ? 'Enter your phone number to receive an OTP.'
-              : `Enter the 6-digit code sent to ${COUNTRY_CODE}${phone}`}
+              ? 'Enter your mobile number to receive an SMS verification code.'
+              : `Enter the 6-digit code sent to ${formatPhoneE164(countryCode, phone)}`}
           </Text>
 
           {step === 'phone' ? (
             <>
               <Text style={[styles.label, { color: colors.ink }]}>Phone Number</Text>
               <View style={[styles.phoneRow, { borderColor: phoneError ? colors.error : colors.line, backgroundColor: colors.bg2 }]}>
-                <Text style={[styles.code, { color: colors.ink }]}>{COUNTRY_CODE}</Text>
+                <TouchableOpacity onPress={cycleCountryCode} style={styles.codeBtn}>
+                  <Text style={[styles.code, { color: colors.ink }]}>{countryCode}</Text>
+                  <Ionicons name="chevron-down" size={14} color={colors.muted} />
+                </TouchableOpacity>
                 <TextInput
                   style={[styles.phoneInput, { color: colors.ink }]}
                   placeholder="3001234567"
@@ -117,11 +155,12 @@ export const PhoneLoginScreen = () => {
                     keyboardType="number-pad"
                     value={otp[i] || ''}
                     onChangeText={val => {
+                      const clean = val.replace(/\D/g, '');
                       const arr = otp.split('');
-                      arr[i] = val;
-                      const next = arr.join('');
+                      arr[i] = clean;
+                      const next = arr.join('').slice(0, 6);
                       setOtp(next);
-                      if (val && i < 5) otpInputs.current[i + 1]?.focus();
+                      if (clean && i < 5) otpInputs.current[i + 1]?.focus();
                     }}
                     onKeyPress={({ nativeEvent }) => {
                       if (nativeEvent.key === 'Backspace' && !otp[i] && i > 0) {
@@ -134,8 +173,9 @@ export const PhoneLoginScreen = () => {
               {otpError ? <Text style={[styles.error, { color: colors.error }]}>{otpError}</Text> : null}
               <Button title="Verify OTP" onPress={handleVerify} loading={loading} />
               <Button
-                title="Resend OTP"
+                title={cooldown > 0 ? `Resend OTP (${cooldown}s)` : 'Resend OTP'}
                 variant="secondary"
+                disabled={cooldown > 0 || loading}
                 onPress={handleSendOtp}
                 style={{ marginTop: 12 }}
               />
@@ -168,14 +208,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center',
     borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, minHeight: 52,
   },
-  code: { fontSize: 15, marginRight: 8 },
+  codeBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, marginRight: 10, paddingRight: 8 },
+  code: { fontSize: 15, fontWeight: '600' },
   phoneInput: { flex: 1, fontSize: 15 },
   otpRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
   otpBox: {
     flex: 1, height: 56, borderWidth: 1, borderRadius: 12,
     textAlign: 'center', fontSize: 22, fontWeight: '700',
   },
-  error: { fontSize: 12, marginTop: 4 },
+  error: { fontSize: 12, marginTop: 6 },
   backLink: { alignItems: 'center', marginTop: 20, paddingVertical: 8 },
   backText: { fontSize: 14 },
 });

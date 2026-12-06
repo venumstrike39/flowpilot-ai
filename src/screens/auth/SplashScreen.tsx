@@ -5,16 +5,25 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { RootStackParamList } from '../../navigation/AppNavigator';
+import { useAuth } from '../../hooks/useAuth';
 
 type Nav = StackNavigationProp<RootStackParamList, 'Splash'>;
 
 export const SplashScreen = () => {
   const navigation = useNavigation<Nav>();
+  const { user, isLoading } = useAuth();
 
   useEffect(() => {
-    const timer = setTimeout(() => navigation.replace('Onboarding'), 1600);
+    if (isLoading) return;
+    const timer = setTimeout(() => {
+      if (user) {
+        navigation.replace('MainTabs');
+      } else {
+        navigation.replace('Onboarding');
+      }
+    }, 1200);
     return () => clearTimeout(timer);
-  }, []);
+  }, [isLoading, user]);
 
   return (
     <LinearGradient colors={['#0B1020', '#1a0a3d']} style={styles.container}>

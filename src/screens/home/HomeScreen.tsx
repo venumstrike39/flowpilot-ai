@@ -1,10 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  TextInput,
+  View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -14,6 +13,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { Card } from '../../components/common/Card';
 import { Badge } from '../../components/common/Badge';
 import { Toast, useToast } from '../../components/common/Toast';
+import { fetchDashboardStats } from '../../lib/db';
 
 type Nav = StackNavigationProp<RootStackParamList>;
 
@@ -22,19 +22,6 @@ const QUICK_ACTIONS = [
   { label: 'Generate Content', sub: 'Captions & scripts', icon: 'sparkles-outline', target: 'Studio' },
   { label: 'Templates', sub: 'Start faster', icon: 'grid-outline', target: 'Templates' },
   { label: 'History', sub: 'Past activity', icon: 'time-outline', target: 'History' },
-];
-
-const STATS = [
-  { value: '12', label: 'Total Workflows' },
-  { value: '28', label: 'Content Created' },
-  { value: '46', label: 'Tasks Completed' },
-  { value: '92%', label: 'Success Rate' },
-];
-
-const ACTIVITY = [
-  { icon: 'git-branch-outline', title: 'Daily caption generator ran', sub: 'Succeeded · 2 h ago', status: 'ok' },
-  { icon: 'sparkles-outline', title: 'Video script generated', sub: 'Saved · yesterday', status: 'ok' },
-  { icon: 'git-branch-outline', title: 'Hashtag batch failed', sub: 'Provider timeout · yesterday', status: 'failed' },
 ];
 
 const getGreeting = () => {
@@ -49,6 +36,30 @@ export const HomeScreen = () => {
   const insets = useSafeAreaInsets();
   const { toastMsg, toastVisible, showToast, hideToast } = useToast();
   const [prompt, setPrompt] = useState('');
+  const [stats, setStats] = useState({
+    totalWorkflows: 0,
+    contentCreated: 0,
+    tasksCompleted: 0,
+    successRate: '100%',
+  });
+  const [activities, setActivities] = useState<any[]>([]);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      fetchDashboardStats().then(data => {
+        if (!active) return;
+        setStats({
+          totalWorkflows: data.totalWorkflows,
+          contentCreated: data.contentCreated,
+          tasksCompleted: data.tasksCompleted,
+          successRate: data.successRate,
+        });
+        setActivities(data.activities);
+      });
+      return () => { active = false; };
+    }, [])
+  );
 
   const handleSend = () => {
     if (prompt.trim()) {
@@ -71,13 +82,19 @@ export const HomeScreen = () => {
 
   const initials = (user?.name || 'FP').slice(0, 2).toUpperCase();
 
+  const statCards = [
+    { value: String(stats.totalWorkflows), label: 'Total Workflows' },
+    { value: String(stats.contentCreated), label: 'Content Created' },
+    { value: String(stats.tasksCompleted), label: 'Tasks Completed' },
+    { value: stats.successRate, label: 'Success Rate' },
+  ];
+
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
       <ScrollView
         contentContainerStyle={[styles.scroll, { paddingTop: insets.top + 8, paddingBottom: 90 }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Top bar */}
         <View style={styles.topBar}>
           <View>
             <Text style={[styles.greeting, { color: colors.secondary }]}>{getGreeting()}</Text>
@@ -98,7 +115,6 @@ export const HomeScreen = () => {
           </View>
         </View>
 
-        {/* Hero prompt card */}
         <LinearGradient
           colors={[colors.primarySubtle, colors.card]}
           style={[styles.hero, { borderColor: colors.line }]}
@@ -123,7 +139,6 @@ export const HomeScreen = () => {
           </View>
         </LinearGradient>
 
-        {/* AI Assistant shortcut */}
         <TouchableOpacity
           style={[styles.assistantCard, { backgroundColor: colors.card, borderColor: colors.line }]}
           onPress={() => navigation.navigate('ChatList')}
@@ -138,7 +153,6 @@ export const HomeScreen = () => {
           <Ionicons name="chevron-forward" size={18} color={colors.muted} />
         </TouchableOpacity>
 
-        {/* Quick Actions */}
         <Text style={[styles.sectionTitle, { color: colors.ink }]}>Quick Actions</Text>
         <View style={styles.grid}>
           {QUICK_ACTIONS.map((a, i) => (
@@ -156,13 +170,9 @@ export const HomeScreen = () => {
           ))}
         </View>
 
-        {/* Usage Overview */}
-        <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: colors.ink }]}>Usage Overview</Text>
-          <Text style={[styles.tag, { borderColor: colors.warning, color: colors.warning }]}>Sample data</Text>
-        </View>
+        <Text style={[styles.sectionTitle, { color: colors.ink }]}>Usage Overview</Text>
         <View style={styles.grid}>
-          {STATS.map((s, i) => (
+          {statCards.map((s, i) => (
             <Card key={i} style={styles.statCard}>
               <Text style={[styles.statValue, { color: colors.ink }]}>{s.value}</Text>
               <Text style={[styles.statLabel, { color: colors.secondary }]}>{s.label}</Text>
@@ -170,23 +180,27 @@ export const HomeScreen = () => {
           ))}
         </View>
 
-        {/* Recent Activity */}
-        <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: colors.ink }]}>Recent Activity</Text>
-          <Text style={[styles.tag, { borderColor: colors.warning, color: colors.warning }]}>Sample data</Text>
-        </View>
-        {ACTIVITY.map((a, i) => (
-          <Card key={i} style={styles.activityCard}>
-            <View style={[styles.actIcon, { backgroundColor: colors.el }]}>
-              <Ionicons name={a.icon as any} size={20} color={colors.primary} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.actTitle, { color: colors.ink }]}>{a.title}</Text>
-              <Text style={[styles.actSub, { color: colors.secondary }]}>{a.sub}</Text>
-            </View>
-            <Badge status={a.status} />
+        <Text style={[styles.sectionTitle, { color: colors.ink }]}>Recent Activity</Text>
+        {activities.length === 0 ? (
+          <Card style={styles.emptyCard}>
+            <Text style={[styles.emptyText, { color: colors.secondary }]}>
+              No recent activity yet. Start a workflow or generate AI content!
+            </Text>
           </Card>
-        ))}
+        ) : (
+          activities.map((a, i) => (
+            <Card key={a.id || i} style={styles.activityCard}>
+              <View style={[styles.actIcon, { backgroundColor: colors.el }]}>
+                <Ionicons name={(a.icon || 'git-branch-outline') as any} size={20} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.actTitle, { color: colors.ink }]}>{a.title}</Text>
+                <Text style={[styles.actSub, { color: colors.secondary }]}>{a.subtitle}</Text>
+              </View>
+              <Badge status={a.status || 'ok'} />
+            </Card>
+          ))
+        )}
       </ScrollView>
       <Toast message={toastMsg} visible={toastVisible} onHide={hideToast} />
     </View>
@@ -220,8 +234,6 @@ const styles = StyleSheet.create({
   assistantTitle: { fontSize: 14, fontWeight: '600' },
   assistantSub: { fontSize: 12, marginTop: 2 },
   sectionTitle: { fontSize: 18, fontWeight: '600', marginTop: 28, marginBottom: 12 },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 28, marginBottom: 12 },
-  tag: { fontSize: 11, fontWeight: '500', borderWidth: 1, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 1 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   qaCard: {
     width: '47%', minHeight: 112, padding: 14,
@@ -233,6 +245,8 @@ const styles = StyleSheet.create({
   statCard: { width: '47%', padding: 12 },
   statValue: { fontSize: 22, fontWeight: '700' },
   statLabel: { fontSize: 12, marginTop: 2 },
+  emptyCard: { padding: 16, alignItems: 'center' },
+  emptyText: { fontSize: 13, textAlign: 'center', lineHeight: 19 },
   activityCard: {
     flexDirection: 'row', alignItems: 'center', gap: 12,
     marginBottom: 8, padding: 12,

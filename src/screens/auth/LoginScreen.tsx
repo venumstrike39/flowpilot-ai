@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert,
+  View, Text, StyleSheet, ScrollView, TouchableOpacity,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
@@ -13,7 +13,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { Input } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
 import { Toast, useToast } from '../../components/common/Toast';
-import { mockLogin, mockGoogleLogin } from '../../lib/supabase';
+import { loginWithEmail, loginWithGoogle } from '../../lib/supabase';
 
 type Nav = StackNavigationProp<AuthStackParamList & RootStackParamList>;
 
@@ -42,13 +42,13 @@ export const LoginScreen = () => {
     if (!validate()) return;
     setLoading(true);
     try {
-      const { user } = await mockLogin(email.trim(), password);
+      const { user } = await loginWithEmail(email.trim(), password);
       if (user) {
-        signIn({ id: user.id, email: user.email, name: user.name });
+        signIn(user);
         (navigation as any).replace('MainTabs');
       }
-    } catch {
-      showToast('Login failed. Please try again.');
+    } catch (err: any) {
+      showToast(err?.message || 'Invalid email or password.');
     } finally {
       setLoading(false);
     }
@@ -57,13 +57,13 @@ export const LoginScreen = () => {
   const handleGoogle = async () => {
     setGoogleLoading(true);
     try {
-      const { user } = await mockGoogleLogin();
+      const { user } = await loginWithGoogle();
       if (user) {
-        signIn({ id: user.id, email: user.email, name: user.name });
+        signIn(user);
         (navigation as any).replace('MainTabs');
       }
-    } catch {
-      showToast('Google sign-in failed.');
+    } catch (err: any) {
+      showToast(err?.message || 'Google sign-in failed.');
     } finally {
       setGoogleLoading(false);
     }
@@ -115,13 +115,13 @@ export const LoginScreen = () => {
           <View style={[styles.line, { backgroundColor: colors.line }]} />
         </View>
 
-        {/* Social Buttons */}
+        {/* Auth Providers: Google & Phone Number */}
         <Button
           title="Continue with Google"
           onPress={handleGoogle}
           variant="secondary"
           loading={googleLoading}
-          style={{ marginTop: 0 }}
+          style={{ marginTop: 12 }}
           icon={<Ionicons name="logo-google" size={18} color={colors.ink} />}
         />
         <Button
@@ -137,12 +137,6 @@ export const LoginScreen = () => {
           <TouchableOpacity onPress={() => navigation.navigate('SignUp')}>
             <Text style={[styles.signupLink, { color: colors.primary }]}>Create Account</Text>
           </TouchableOpacity>
-        </View>
-
-        <View style={[styles.note, { borderColor: colors.warning }]}>
-          <Text style={[styles.noteText, { color: colors.warning }]}>
-            Prototype: no real authentication. In the real app this signs in through Supabase Auth.
-          </Text>
         </View>
       </ScrollView>
       <Toast message={toastMsg} visible={toastVisible} onHide={hideToast} />
@@ -166,6 +160,4 @@ const styles = StyleSheet.create({
   signupRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 24 },
   signupText: { fontSize: 13 },
   signupLink: { fontSize: 13, fontWeight: '600' },
-  note: { borderWidth: 1, borderRadius: 14, padding: 12, marginTop: 16 },
-  noteText: { fontSize: 13, lineHeight: 19 },
 });

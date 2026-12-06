@@ -6,12 +6,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../hooks/useTheme';
 import { Input } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
-import { mockResetPassword } from '../../lib/supabase';
+import { Toast, useToast } from '../../components/common/Toast';
+import { resetUserPassword } from '../../lib/supabase';
 
 export const ForgotPasswordScreen = () => {
   const { colors } = useTheme();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const { toastMsg, toastVisible, showToast, hideToast } = useToast();
 
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
@@ -25,9 +27,14 @@ export const ForgotPasswordScreen = () => {
     }
     setError('');
     setLoading(true);
-    await mockResetPassword(email.trim());
-    setLoading(false);
-    setSent(true);
+    try {
+      await resetUserPassword(email.trim());
+      setSent(true);
+    } catch (err: any) {
+      showToast(err?.message || 'Could not send reset link.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -61,6 +68,7 @@ export const ForgotPasswordScreen = () => {
           </View>
         )}
       </ScrollView>
+      <Toast message={toastMsg} visible={toastVisible} onHide={hideToast} />
     </View>
   );
 };

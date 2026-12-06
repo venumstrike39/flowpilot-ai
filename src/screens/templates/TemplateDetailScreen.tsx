@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,6 +8,7 @@ import { Header } from '../../components/common/Header';
 import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
 import { Toast, useToast } from '../../components/common/Toast';
+import { createWorkflow } from '../../lib/db';
 
 type Route = RouteProp<RootStackParamList, 'TemplateDetail'>;
 
@@ -17,7 +18,7 @@ interface TemplateData {
   description: string;
   category: string;
   stepsCount: number;
-  steps: string[];
+  steps: { type: 'gen' | 'save' | 'act'; label: string; description: string }[];
 }
 
 const TEMPLATES: Record<string, TemplateData> = {
@@ -27,7 +28,11 @@ const TEMPLATES: Record<string, TemplateData> = {
     description: 'Generate a caption each day and save it to your library.',
     category: 'Content Creation',
     stepsCount: 3,
-    steps: ['Generate AI content', 'Save generated content', 'Create activity record'],
+    steps: [
+      { type: 'gen', label: 'Generate AI content', description: 'Uses the AI provider to write text' },
+      { type: 'save', label: 'Save generated content', description: 'Stores the result in your library' },
+      { type: 'act', label: 'Create activity record', description: 'Adds an internal activity entry' },
+    ],
   },
   '1': {
     id: '1',
@@ -35,7 +40,10 @@ const TEMPLATES: Record<string, TemplateData> = {
     description: 'Summarize notes into key points and bullet insights.',
     category: 'Study',
     stepsCount: 2,
-    steps: ['Generate AI content', 'Save generated content'],
+    steps: [
+      { type: 'gen', label: 'Generate AI content', description: 'Uses the AI provider to write text' },
+      { type: 'save', label: 'Save generated content', description: 'Stores the result in your library' },
+    ],
   },
   '2': {
     id: '2',
@@ -43,7 +51,11 @@ const TEMPLATES: Record<string, TemplateData> = {
     description: 'Turn a topic into an outline with headings, hooks, and conclusions.',
     category: 'AI Writing',
     stepsCount: 3,
-    steps: ['Generate AI content', 'Save generated content', 'Create activity record'],
+    steps: [
+      { type: 'gen', label: 'Generate AI content', description: 'Uses the AI provider to write text' },
+      { type: 'save', label: 'Save generated content', description: 'Stores the result in your library' },
+      { type: 'act', label: 'Create activity record', description: 'Adds an internal activity entry' },
+    ],
   },
   '3': {
     id: '3',
@@ -51,7 +63,10 @@ const TEMPLATES: Record<string, TemplateData> = {
     description: 'Create an internal activity record from an AI prompt and save summary.',
     category: 'Productivity',
     stepsCount: 2,
-    steps: ['Generate AI content', 'Create activity record'],
+    steps: [
+      { type: 'gen', label: 'Generate AI content', description: 'Uses the AI provider to write text' },
+      { type: 'act', label: 'Create activity record', description: 'Adds an internal activity entry' },
+    ],
   },
 };
 
@@ -61,15 +76,24 @@ export const TemplateDetailScreen = () => {
   const route = useRoute<Route>();
   const insets = useSafeAreaInsets();
   const { toastMsg, toastVisible, showToast, hideToast } = useToast();
+  const [saving, setSaving] = useState(false);
 
   const id = route.params?.id || '0';
   const tpl = TEMPLATES[id] || TEMPLATES['0'];
 
-  const handleUseTemplate = () => {
-    showToast('Copied to your workflows as a draft.');
-    setTimeout(() => {
-      navigation.navigate('MainTabs', { screen: 'Workflows' });
-    }, 600);
+  const handleUseTemplate = async () => {
+    setSaving(true);
+    try {
+      await createWorkflow(`${tpl.name} (copy)`, tpl.description, 'Manual trigger', tpl.steps);
+      showToast('Copied to your workflows as a draft.');
+      setTimeout(() => {
+        navigation.navigate('MainTabs', { screen: 'Workflows' });
+      }, 600);
+    } catch (err: any) {
+      showToast(err?.message || 'Could not copy template.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -94,7 +118,7 @@ export const TemplateDetailScreen = () => {
             <View style={[styles.stepNum, { backgroundColor: colors.primarySubtle }]}>
               <Text style={[styles.stepNumText, { color: colors.primary }]}>{i + 1}</Text>
             </View>
-            <Text style={[styles.stepLabel, { color: colors.ink }]}>{s}</Text>
+            <Text style={[styles.stepLabel, { color: colors.ink }]}>{s.label}</Text>
           </View>
         ))}
 
@@ -102,7 +126,12 @@ export const TemplateDetailScreen = () => {
           Required configuration: a prompt for the AI step.
         </Text>
 
-        <Button title="Use Template" onPress={handleUseTemplate} style={{ marginTop: 24 }} />
+        <Button
+          title={saving ? 'Creating...' : 'Use Template'}
+          onPress={handleUseTemplate}
+          loading={saving}
+          style={{ marginTop: 24 }}
+        />
       </ScrollView>
       <Toast message={toastMsg} visible={toastVisible} onHide={hideToast} />
     </View>

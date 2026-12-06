@@ -37,7 +37,7 @@ export type RootStackParamList = {
   WorkflowDetail: { id: string };
   ExecutionLogs: { id: string };
   ChatList: undefined;
-  Chat: { title?: string };
+  Chat: { id?: string; title?: string };
   GenerateContent: { featureIndex: number };
   TemplateDetail: { id: string };
   EditProfile: undefined;

@@ -1,20 +1,36 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, Alert } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../hooks/useTheme';
 import { useAuth } from '../../hooks/useAuth';
 import { Header } from '../../components/common/Header';
 import { Button } from '../../components/common/Button';
 import { Toast, useToast } from '../../components/common/Toast';
+import { resetUserPassword } from '../../lib/supabase';
 
 export const SecurityScreen = () => {
   const { colors } = useTheme();
   const { user, signOut } = useAuth();
+  const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
   const { toastMsg, toastVisible, showToast, hideToast } = useToast();
+  const [sending, setSending] = useState(false);
 
-  const handleResetPassword = () => {
-    showToast('Password reset link sent to your email.');
+  const handleResetPassword = async () => {
+    if (!user?.email) {
+      showToast('Password reset is only available for email accounts.');
+      return;
+    }
+    setSending(true);
+    try {
+      await resetUserPassword(user.email);
+      showToast('Password reset link sent to your email.');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not send reset email.');
+    } finally {
+      setSending(false);
+    }
   };
 
   const handleSignOut = () => {
@@ -23,7 +39,14 @@ export const SecurityScreen = () => {
       'You will return to the login screen.',
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Sign Out', style: 'destructive', onPress: signOut },
+        {
+          text: 'Sign Out',
+          style: 'destructive',
+          onPress: async () => {
+            await signOut();
+            navigation.reset({ index: 0, routes: [{ name: 'Auth' }] });
+          },
+        },
       ]
     );
   };
@@ -36,7 +59,7 @@ export const SecurityScreen = () => {
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.line }]}>
           <Text style={[styles.sub, { color: colors.secondary }]}>Account email / identifier</Text>
           <Text style={[styles.val, { color: colors.ink }]}>
-            {user?.email || user?.phone || 'you@example.com'}
+            {user?.email || user?.phone || 'Signed in'}
           </Text>
         </View>
 
@@ -44,6 +67,7 @@ export const SecurityScreen = () => {
           title="Send password reset email"
           variant="secondary"
           onPress={handleResetPassword}
+          loading={sending}
           style={{ marginTop: 16 }}
         />
 

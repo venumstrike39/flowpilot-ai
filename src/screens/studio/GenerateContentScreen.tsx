@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  TextInput, Share, Alert,
+  View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Share,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
+import { useRoute, RouteProp } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Clipboard from 'expo-clipboard';
 import { RootStackParamList } from '../../navigation/AppNavigator';
 import { useTheme } from '../../hooks/useTheme';
 import { Button } from '../../components/common/Button';
@@ -13,6 +13,7 @@ import { Input } from '../../components/common/Input';
 import { Header } from '../../components/common/Header';
 import { Toast, useToast } from '../../components/common/Toast';
 import { generateAIContent } from '../../lib/ai';
+import { saveGeneratedContent, incrementUsage } from '../../lib/db';
 
 type Route = RouteProp<RootStackParamList, 'GenerateContent'>;
 
@@ -64,6 +65,7 @@ export const GenerateContentScreen = () => {
   const [keywords, setKeywords] = useState('');
   const [topicError, setTopicError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [result, setResult] = useState('');
   const [isEditing, setIsEditing] = useState(false);
 
@@ -86,8 +88,9 @@ export const GenerateContentScreen = () => {
       });
       setResult(generated);
       setIsEditing(false);
+      await incrementUsage('ai_requests');
       showToast('Content generated successfully!');
-    } catch (e) {
+    } catch {
       showToast('Failed to generate. Please try again.');
     } finally {
       setLoading(false);
@@ -106,12 +109,32 @@ export const GenerateContentScreen = () => {
     setLength('Short');
   };
 
-  const handleCopy = () => {
+  const handleCopy = async () => {
+    if (!result) return;
+    await Clipboard.setStringAsync(result);
     showToast('Copied to clipboard!');
   };
 
-  const handleSave = () => {
-    showToast('Saved to your Content Library!');
+  const handleSave = async () => {
+    if (!result || saving) return;
+    setSaving(true);
+    try {
+      await saveGeneratedContent({
+        featureType: currentFeature,
+        topic: topic.trim(),
+        platform,
+        tone,
+        language,
+        length,
+        keywords: keywords.trim(),
+        content: result,
+      });
+      showToast('Saved to your Supabase library!');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not save content.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleShare = async () => {
@@ -156,7 +179,6 @@ export const GenerateContentScreen = () => {
         <Button title={loading ? 'Generating AI Content...' : 'Generate'} onPress={handleGenerate} loading={loading} />
         <Button title="Clear" variant="secondary" onPress={handleClear} style={{ marginTop: 12 }} />
 
-        {/* AI Output Section */}
         {result ? (
           <View style={[styles.resultCard, { backgroundColor: colors.card, borderColor: colors.line }]}>
             <View style={styles.resultHeader}>
@@ -182,15 +204,16 @@ export const GenerateContentScreen = () => {
               <Text style={[styles.resultBody, { color: colors.ink }]}>{result}</Text>
             )}
 
-            {/* Action Bar */}
             <View style={[styles.actionBar, { borderTopColor: colors.line }]}>
               <TouchableOpacity style={styles.actBtn} onPress={handleCopy}>
                 <Ionicons name="copy-outline" size={18} color={colors.secondary} />
                 <Text style={[styles.actBtnText, { color: colors.secondary }]}>Copy</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.actBtn} onPress={handleSave}>
+              <TouchableOpacity style={styles.actBtn} onPress={handleSave} disabled={saving}>
                 <Ionicons name="bookmark-outline" size={18} color={colors.secondary} />
-                <Text style={[styles.actBtnText, { color: colors.secondary }]}>Save</Text>
+                <Text style={[styles.actBtnText, { color: colors.secondary }]}>
+                  {saving ? 'Saving...' : 'Save'}
+                </Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.actBtn} onPress={handleGenerate}>
                 <Ionicons name="refresh-outline" size={18} color={colors.secondary} />

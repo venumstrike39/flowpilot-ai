@@ -5,8 +5,11 @@
     "scheme": "flowpilot",
     "version": "1.0.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "splash": {
+      "image": "./assets/icon.png",
+      "resizeMode": "contain",
       "backgroundColor": "#0B1020"
     },
     "ios": {
@@ -18,11 +21,14 @@
     },
     "android": {
       "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0B1020"
       },
       "package": "com.flowpilot.ai"
     },
-    "web": {},
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
     "plugins": [
       "expo-asset"
     ],
@@ -30,7 +36,6 @@
       "eas": {
         "projectId": "883a6bdb-4238-43ba-8162-84db004d627b"
       }
-    },
-    "owner": "aliimran0939"
+    }
   }
 }

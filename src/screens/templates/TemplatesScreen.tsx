@@ -8,14 +8,15 @@ import { useTheme } from '../../hooks/useTheme';
 import { Card } from '../../components/common/Card';
 import { Badge } from '../../components/common/Badge';
 import { Toast, useToast } from '../../components/common/Toast';
+import { createWorkflow } from '../../lib/db';
 
 type Nav = StackNavigationProp<RootStackParamList>;
 
 const TEMPLATES = [
-  { id: '1', name: 'Daily Caption Writer', desc: 'Generate a caption each day and save it.', category: 'Content Creation', steps: 3 },
-  { id: '2', name: 'Study Summary', desc: 'Summarize notes into key points.', category: 'Study', steps: 2 },
-  { id: '3', name: 'Blog Outline Builder', desc: 'Turn a topic into an outline.', category: 'AI Writing', steps: 3 },
-  { id: '4', name: 'Task Digest', desc: 'Create an internal activity record from a prompt.', category: 'Productivity', steps: 2 },
+  { id: '0', name: 'Daily Caption Writer', desc: 'Generate a caption each day and save it.', category: 'Content Creation', steps: 3 },
+  { id: '1', name: 'Study Summary', desc: 'Summarize notes into key points.', category: 'Study', steps: 2 },
+  { id: '2', name: 'Blog Outline Builder', desc: 'Turn a topic into an outline.', category: 'AI Writing', steps: 3 },
+  { id: '3', name: 'Task Digest', desc: 'Create an internal activity record from a prompt.', category: 'Productivity', steps: 2 },
 ];
 
 const CATEGORIES = ['All', 'Content Creation', 'Productivity', 'AI Writing', 'Study', 'General'];
@@ -30,13 +31,27 @@ export const TemplatesScreen = () => {
 
   const filtered = TEMPLATES.filter(t => cat === 'All' || t.category === cat);
 
+  const handleUseTemplate = async (item: typeof TEMPLATES[0]) => {
+    try {
+      const steps = [
+        { type: 'gen' as const, label: 'Generate AI content', description: 'Uses the AI provider to write text' },
+        { type: 'save' as const, label: 'Save generated content', description: 'Stores the result in your library' },
+        { type: 'act' as const, label: 'Create activity record', description: 'Adds an internal activity entry' },
+      ].slice(0, item.steps);
+
+      await createWorkflow(`${item.name} (copy)`, item.desc, 'Manual trigger', steps);
+      showToast('Copied to your workflows as a draft.');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not copy template.');
+    }
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <Text style={[styles.title, { color: colors.ink }]}>Templates</Text>
       </View>
 
-      {/* Category chips */}
       <FlatList
         horizontal
         data={CATEGORIES}
@@ -75,7 +90,7 @@ export const TemplatesScreen = () => {
             </View>
             <TouchableOpacity
               style={[styles.useBtn, { backgroundColor: colors.el, borderColor: colors.line }]}
-              onPress={() => showToast('Copied to your workflows as a draft.')}
+              onPress={() => handleUseTemplate(item)}
             >
               <Text style={[styles.useBtnText, { color: colors.ink }]}>Use Template</Text>
             </TouchableOpacity>

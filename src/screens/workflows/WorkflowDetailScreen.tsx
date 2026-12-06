@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, RouteProp, useFocusEffect } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackParamList } from '../../navigation/AppNavigator';
@@ -10,34 +10,88 @@ import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
 import { Header } from '../../components/common/Header';
 import { Toast, useToast } from '../../components/common/Toast';
+import { Workflow } from '../../types';
+import {
+  fetchWorkflowById,
+  fetchWorkflowRuns,
+  runWorkflowWithAI,
+  updateWorkflowStatus,
+  deleteWorkflow,
+  createWorkflow,
+} from '../../lib/db';
 
 type Nav = StackNavigationProp<RootStackParamList>;
-
-const SAMPLE_WF = {
-  name: 'Daily caption generator',
-  description: 'Creates an Instagram caption every morning.',
-  status: 'active' as const,
-  lastRun: '2 h ago',
-  stats: { succeeded: 9, failed: 1 },
-  steps: ['Trigger: Manual', 'Generate AI content', 'Save generated content'],
-};
+type Route = RouteProp<RootStackParamList, 'WorkflowDetail'>;
 
 export const WorkflowDetailScreen = () => {
   const { colors } = useTheme();
   const navigation = useNavigation<Nav>();
+  const route = useRoute<Route>();
   const insets = useSafeAreaInsets();
   const { toastMsg, toastVisible, showToast, hideToast } = useToast();
-  const [paused, setPaused] = useState(false);
-  const [lastRun, setLastRun] = useState(SAMPLE_WF.lastRun);
+
+  const wfId = route.params?.id;
+  const [wf, setWf] = useState<Workflow | null>(null);
+  const [counts, setCounts] = useState({ succeeded: 0, failed: 0 });
   const [running, setRunning] = useState(false);
 
-  const handleRunNow = () => {
+  useFocusEffect(
+    useCallback(() => {
+      if (!wfId) return;
+      fetchWorkflowById(wfId).then(setWf);
+      fetchWorkflowRuns(wfId).then(runs => {
+        setCounts({
+          succeeded: runs.filter((r: any) => r.status === 'ok').length,
+          failed: runs.filter((r: any) => r.status === 'failed').length,
+        });
+      });
+    }, [wfId])
+  );
+
+  const handleRunNow = async () => {
+    if (!wf) return;
     setRunning(true);
-    setTimeout(() => {
-      setRunning(false);
-      setLastRun('Just now');
+    try {
+      await runWorkflowWithAI(wf);
+      setWf({ ...wf, status: 'active', lastRun: 'Just now' });
+      setCounts(c => ({ ...c, succeeded: c.succeeded + 1 }));
       showToast('Workflow executed successfully!');
-    }, 800);
+    } catch {
+      setCounts(c => ({ ...c, failed: c.failed + 1 }));
+      showToast('Workflow execution failed.');
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const handleTogglePause = async () => {
+    if (!wf) return;
+    const next = wf.status === 'paused' ? 'active' : 'paused';
+    await updateWorkflowStatus(wf.id, next);
+    setWf({ ...wf, status: next });
+    showToast(next === 'paused' ? 'Workflow paused.' : 'Workflow resumed.');
+  };
+
+  const handleDuplicate = async () => {
+    if (!wf) return;
+    await createWorkflow(`${wf.name} (copy)`, wf.description, 'Manual trigger', wf.steps);
+    showToast('Duplicated as a draft.');
+    navigation.goBack();
+  };
+
+  const handleDelete = () => {
+    if (!wf) return;
+    Alert.alert('Delete workflow?', 'This cannot be undone.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          await deleteWorkflow(wf.id);
+          navigation.goBack();
+        },
+      },
+    ]);
   };
 
   return (
@@ -45,77 +99,73 @@ export const WorkflowDetailScreen = () => {
       <ScrollView contentContainerStyle={styles.scroll}>
         <Header title="Workflow" showBack />
 
-        <Card style={styles.infoCard}>
-          <View style={styles.infoTop}>
-            <Text style={[styles.wfName, { color: colors.ink }]}>{SAMPLE_WF.name}</Text>
-            <Badge status={paused ? 'paused' : SAMPLE_WF.status} />
-          </View>
-          <Text style={[styles.wfDesc, { color: colors.secondary }]}>{SAMPLE_WF.description}</Text>
-          <Text style={[styles.lastRun, { color: colors.muted }]}>Last run: {lastRun}</Text>
-        </Card>
+        {wf ? (
+          <>
+            <Card style={styles.infoCard}>
+              <View style={styles.infoTop}>
+                <Text style={[styles.wfName, { color: colors.ink }]}>{wf.name}</Text>
+                <Badge status={wf.status} />
+              </View>
+              <Text style={[styles.wfDesc, { color: colors.secondary }]}>{wf.description || 'No description'}</Text>
+              <Text style={[styles.lastRun, { color: colors.muted }]}>Last run: {wf.lastRun}</Text>
+            </Card>
 
-        <View style={styles.statsRow}>
-          <Card style={styles.statCard}>
-            <Text style={[styles.statNum, { color: colors.ink }]}>{SAMPLE_WF.stats.succeeded}</Text>
-            <Text style={[styles.statLabel, { color: colors.secondary }]}>Succeeded</Text>
-          </Card>
-          <Card style={styles.statCard}>
-            <Text style={[styles.statNum, { color: colors.ink }]}>{SAMPLE_WF.stats.failed}</Text>
-            <Text style={[styles.statLabel, { color: colors.secondary }]}>Failed</Text>
-          </Card>
-        </View>
-        <Text style={[styles.sampleTag, { color: colors.warning, borderColor: colors.warning }]}>Sample counts</Text>
-
-        <Text style={[styles.sectionTitle, { color: colors.ink }]}>Steps</Text>
-        {SAMPLE_WF.steps.map((step, i) => (
-          <View key={i} style={[styles.stepCard, { backgroundColor: colors.card, borderColor: colors.line }]}>
-            <View style={[styles.stepNum, { backgroundColor: colors.primarySubtle }]}>
-              <Text style={[styles.stepNumText, { color: colors.primary }]}>{i + 1}</Text>
+            <View style={styles.statsRow}>
+              <Card style={styles.statCard}>
+                <Text style={[styles.statNum, { color: colors.ink }]}>{counts.succeeded}</Text>
+                <Text style={[styles.statLabel, { color: colors.secondary }]}>Succeeded</Text>
+              </Card>
+              <Card style={styles.statCard}>
+                <Text style={[styles.statNum, { color: colors.ink }]}>{counts.failed}</Text>
+                <Text style={[styles.statLabel, { color: colors.secondary }]}>Failed</Text>
+              </Card>
             </View>
-            <Text style={[styles.stepLabel, { color: colors.ink }]}>{step}</Text>
-          </View>
-        ))}
 
-        <Button title={running ? 'Running Workflow...' : 'Run Now'} onPress={handleRunNow} loading={running} />
+            <Text style={[styles.sectionTitle, { color: colors.ink }]}>Steps</Text>
+            {wf.steps.length === 0 ? (
+              <Text style={[styles.wfDesc, { color: colors.secondary }]}>No steps configured.</Text>
+            ) : (
+              wf.steps.map((step, i) => (
+                <View key={i} style={[styles.stepCard, { backgroundColor: colors.card, borderColor: colors.line }]}>
+                  <View style={[styles.stepNum, { backgroundColor: colors.primarySubtle }]}>
+                    <Text style={[styles.stepNumText, { color: colors.primary }]}>{i + 1}</Text>
+                  </View>
+                  <Text style={[styles.stepLabel, { color: colors.ink }]}>{step.label}</Text>
+                </View>
+              ))
+            )}
 
-        <View style={styles.grid}>
-          {[
-            {
-              label: paused ? 'Resume' : 'Pause',
-              onPress: () => {
-                setPaused(p => !p);
-                showToast(paused ? 'Workflow resumed.' : 'Workflow paused.');
-              },
-            },
-            { label: 'View Logs', onPress: () => navigation.navigate('ExecutionLogs', { id: '1' }) },
-            {
-              label: 'Duplicate',
-              onPress: () => {
-                showToast('Duplicated as a draft.');
-                navigation.goBack();
-              },
-            },
-            { label: 'Edit', onPress: () => navigation.navigate('CreateWorkflow', { editId: '1' }) },
-          ].map((btn, i) => (
+            <Button title={running ? 'Running Workflow...' : 'Run Now'} onPress={handleRunNow} loading={running} />
+
+            <View style={styles.grid}>
+              {[
+                { label: wf.status === 'paused' ? 'Resume' : 'Pause', onPress: handleTogglePause },
+                { label: 'View Logs', onPress: () => navigation.navigate('ExecutionLogs', { id: wf.id }) },
+                { label: 'Duplicate', onPress: handleDuplicate },
+                { label: 'Edit', onPress: () => navigation.navigate('CreateWorkflow', { editId: wf.id }) },
+              ].map((btn, i) => (
+                <TouchableOpacity
+                  key={i}
+                  style={[styles.gridBtn, { backgroundColor: colors.el, borderColor: colors.line }]}
+                  onPress={btn.onPress}
+                >
+                  <Text style={[styles.gridBtnText, { color: colors.ink }]}>{btn.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
             <TouchableOpacity
-              key={i}
-              style={[styles.gridBtn, { backgroundColor: colors.el, borderColor: colors.line }]}
-              onPress={btn.onPress}
+              style={[styles.deleteBtn, { backgroundColor: colors.error }]}
+              onPress={handleDelete}
             >
-              <Text style={[styles.gridBtnText, { color: colors.ink }]}>{btn.label}</Text>
+              <Text style={styles.deleteBtnText}>Delete Workflow</Text>
             </TouchableOpacity>
-          ))}
-        </View>
-
-        <TouchableOpacity
-          style={[styles.deleteBtn, { backgroundColor: colors.error }]}
-          onPress={() => Alert.alert('Delete workflow?', 'This cannot be undone.', [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Delete', style: 'destructive', onPress: () => navigation.goBack() },
-          ])}
-        >
-          <Text style={styles.deleteBtnText}>Delete Workflow</Text>
-        </TouchableOpacity>
+          </>
+        ) : (
+          <Card style={{ marginTop: 16, padding: 20 }}>
+            <Text style={{ color: colors.secondary, textAlign: 'center' }}>Loading workflow...</Text>
+          </Card>
+        )}
       </ScrollView>
       <Toast message={toastMsg} visible={toastVisible} onHide={hideToast} />
     </View>
@@ -134,7 +184,6 @@ const styles = StyleSheet.create({
   statCard: { flex: 1, padding: 12 },
   statNum: { fontSize: 22, fontWeight: '700' },
   statLabel: { fontSize: 12, marginTop: 2 },
-  sampleTag: { fontSize: 11, borderWidth: 1, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 1, alignSelf: 'flex-start', marginTop: 8 },
   sectionTitle: { fontSize: 18, fontWeight: '600', marginTop: 24, marginBottom: 12 },
   stepCard: {
     flexDirection: 'row', alignItems: 'center', gap: 12,

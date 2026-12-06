@@ -1,42 +1,45 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackParamList } from '../../navigation/AppNavigator';
 import { useTheme } from '../../hooks/useTheme';
+import { Conversation } from '../../types';
+import { fetchConversations, deleteConversation } from '../../lib/db';
 
 type Nav = StackNavigationProp<RootStackParamList>;
-
-interface Convo {
-  id: string;
-  title: string;
-  preview: string;
-}
-
-const SAMPLE: Convo[] = [
-  { id: '1', title: 'Instagram caption ideas', preview: 'Sample conversation' },
-  { id: '2', title: 'Weekly content plan', preview: 'Sample conversation' },
-  { id: '3', title: 'Video script outline', preview: 'Sample conversation' },
-];
 
 export const ChatListScreen = () => {
   const { colors } = useTheme();
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
 
-  const [convos, setConvos] = useState<Convo[]>(SAMPLE);
+  const [convos, setConvos] = useState<Conversation[]>([]);
   const [query, setQuery] = useState('');
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchConversations().then(setConvos);
+    }, [])
+  );
 
   const filtered = convos.filter(c => c.title.toLowerCase().includes(query.toLowerCase()));
 
   const handleDelete = (id: string) => {
     Alert.alert('Delete conversation?', 'This cannot be undone.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => setConvos(cs => cs.filter(c => c.id !== id)) },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          await deleteConversation(id);
+          setConvos(cs => cs.filter(c => c.id !== id));
+        },
+      },
     ]);
   };
 
@@ -77,7 +80,9 @@ export const ChatListScreen = () => {
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 100 }}
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Text style={[styles.emptySub, { color: colors.secondary }]}>Start a new conversation with AI.</Text>
+            <Text style={[styles.emptySub, { color: colors.secondary }]}>
+              Start a new conversation with AI.
+            </Text>
             <TouchableOpacity
               style={[styles.newBtn, { backgroundColor: colors.primary }]}
               onPress={() => navigation.navigate('Chat', {})}
@@ -90,10 +95,12 @@ export const ChatListScreen = () => {
           <View style={[styles.convoRow, { borderBottomColor: colors.line }]}>
             <TouchableOpacity
               style={{ flex: 1 }}
-              onPress={() => navigation.navigate('Chat', { title: item.title })}
+              onPress={() => navigation.navigate('Chat', { id: item.id, title: item.title })}
             >
               <Text style={[styles.convoTitle, { color: colors.ink }]}>{item.title}</Text>
-              <Text style={[styles.convoPreview, { color: colors.secondary }]}>{item.preview}</Text>
+              <Text style={[styles.convoPreview, { color: colors.secondary }]} numberOfLines={1}>
+                {item.preview}
+              </Text>
             </TouchableOpacity>
             <TouchableOpacity onPress={() => handleDelete(item.id)}>
               <Text style={[styles.deleteText, { color: colors.error }]}>Delete</Text>

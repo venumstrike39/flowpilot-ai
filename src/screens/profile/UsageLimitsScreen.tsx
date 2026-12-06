@@ -1,38 +1,42 @@
-import React from 'react';
+import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../hooks/useTheme';
 import { Header } from '../../components/common/Header';
-
-interface UsageStat {
-  label: string;
-  current: number;
-  max: number;
-}
-
-const STATS: UsageStat[] = [
-  { label: 'AI requests', current: 38, max: 100 },
-  { label: 'Workflow executions', current: 12, max: 50 },
-  { label: 'Content generations', current: 28, max: 100 },
-];
+import { fetchUsage } from '../../lib/db';
 
 export const UsageLimitsScreen = () => {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const [usage, setUsage] = useState({
+    ai_requests: 0,
+    max_ai_requests: 100,
+    workflow_executions: 0,
+    max_workflow_executions: 50,
+    content_generations: 0,
+    max_content_generations: 100,
+  });
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchUsage().then(setUsage);
+    }, [])
+  );
+
+  const stats = [
+    { label: 'AI requests', current: usage.ai_requests, max: usage.max_ai_requests },
+    { label: 'Workflow executions', current: usage.workflow_executions, max: usage.max_workflow_executions },
+    { label: 'Content generations', current: usage.content_generations, max: usage.max_content_generations },
+  ];
 
   return (
     <View style={[styles.container, { backgroundColor: colors.bg, paddingTop: insets.top }]}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <Header title="Usage & Limits" showBack />
 
-        <View style={styles.tagRow}>
-          <Text style={[styles.tag, { borderColor: colors.warning, color: colors.warning }]}>
-            Sample data
-          </Text>
-        </View>
-
-        {STATS.map((stat, i) => {
-          const pct = Math.min(100, Math.round((stat.current / stat.max) * 100));
+        {stats.map((stat, i) => {
+          const pct = Math.min(100, Math.round((stat.current / Math.max(1, stat.max)) * 100));
           return (
             <View
               key={i}
@@ -52,7 +56,7 @@ export const UsageLimitsScreen = () => {
         })}
 
         <Text style={[styles.note, { color: colors.secondary }]}>
-          Real limits come from trusted backend data and cannot be changed in the app.
+          Usage counters are protected by server-side Row Level Security and updated automatically.
         </Text>
       </ScrollView>
     </View>
@@ -62,16 +66,6 @@ export const UsageLimitsScreen = () => {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   scroll: { paddingHorizontal: 20, paddingBottom: 40 },
-  tagRow: { marginTop: 4, marginBottom: 12 },
-  tag: {
-    fontSize: 11,
-    fontWeight: '500',
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 1,
-    alignSelf: 'flex-start',
-  },
   card: {
     padding: 16,
     borderRadius: 16,

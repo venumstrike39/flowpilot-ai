@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackParamList } from '../../navigation/AppNavigator';
@@ -12,15 +12,9 @@ import { Toast, useToast } from '../../components/common/Toast';
 import { Card } from '../../components/common/Card';
 import { Badge } from '../../components/common/Badge';
 import { Workflow } from '../../types';
+import { fetchWorkflows, deleteWorkflow, runWorkflowWithAI } from '../../lib/db';
 
 type Nav = StackNavigationProp<RootStackParamList>;
-
-const INITIAL: Workflow[] = [
-  { id: '1', name: 'Daily caption generator', description: 'Creates an Instagram caption every morning.', status: 'active', lastRun: '2 h ago', steps: [] },
-  { id: '2', name: 'Weekly video ideas', description: 'Drafts five content ideas each Monday.', status: 'paused', lastRun: '6 days ago', steps: [] },
-  { id: '3', name: 'Study notes summarizer', description: 'Turns notes into a short summary.', status: 'draft', lastRun: 'Never run', steps: [] },
-  { id: '4', name: 'Hashtag batch', description: 'Generates hashtags for new posts.', status: 'failed', lastRun: 'Yesterday', steps: [] },
-];
 
 const FILTERS = ['All', 'active', 'paused', 'draft', 'failed'];
 
@@ -30,9 +24,21 @@ export const WorkflowsScreen = () => {
   const insets = useSafeAreaInsets();
   const { toastMsg, toastVisible, showToast, hideToast } = useToast();
 
-  const [workflows, setWorkflows] = useState<Workflow[]>(INITIAL);
+  const [workflows, setWorkflows] = useState<Workflow[]>([]);
   const [filter, setFilter] = useState('All');
   const [query, setQuery] = useState('');
+  const [runningId, setRunningId] = useState<string | null>(null);
+
+  const loadWorkflows = useCallback(async () => {
+    const data = await fetchWorkflows();
+    setWorkflows(data);
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadWorkflows();
+    }, [loadWorkflows])
+  );
 
   const filtered = workflows.filter(w =>
     (filter === 'All' || w.status === filter) &&
@@ -42,15 +48,31 @@ export const WorkflowsScreen = () => {
   const handleDelete = (id: string) => {
     Alert.alert('Delete workflow?', 'This cannot be undone.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => setWorkflows(w => w.filter(x => x.id !== id)) },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          await deleteWorkflow(id);
+          setWorkflows(w => w.filter(x => x.id !== id));
+          showToast('Workflow deleted.');
+        },
+      },
     ]);
   };
 
-  const handleRun = (id: string) => {
-    setWorkflows(prev =>
-      prev.map(w => (w.id === id ? { ...w, status: 'active', lastRun: 'Just now' } : w))
-    );
-    showToast('Workflow executed successfully!');
+  const handleRun = async (item: Workflow) => {
+    setRunningId(item.id);
+    try {
+      await runWorkflowWithAI(item);
+      setWorkflows(prev =>
+        prev.map(w => (w.id === item.id ? { ...w, status: 'active', lastRun: 'Just now' } : w))
+      );
+      showToast('Workflow executed and saved to library!');
+    } catch {
+      showToast('Workflow execution failed.');
+    } finally {
+      setRunningId(null);
+    }
   };
 
   return (
@@ -77,7 +99,6 @@ export const WorkflowsScreen = () => {
           />
         </View>
 
-        {/* Filter chips */}
         <FlatList
           horizontal
           data={FILTERS}
@@ -128,15 +149,17 @@ export const WorkflowsScreen = () => {
                 <TouchableOpacity onPress={() => navigation.navigate('WorkflowDetail', { id: item.id })}>
                   <Text style={[styles.wfName, { color: colors.ink }]}>{item.name}</Text>
                 </TouchableOpacity>
-                <Text style={[styles.wfDesc, { color: colors.secondary }]}>{item.description}</Text>
+                <Text style={[styles.wfDesc, { color: colors.secondary }]}>{item.description || 'No description'}</Text>
               </View>
               <Badge status={item.status} />
             </View>
             <View style={styles.wfBottom}>
               <Text style={[styles.wfLast, { color: colors.muted }]}>Last run: {item.lastRun}</Text>
               <View style={styles.wfActions}>
-                <TouchableOpacity onPress={() => handleRun(item.id)}>
-                  <Text style={[styles.wfActionText, { color: colors.primary }]}>Run</Text>
+                <TouchableOpacity onPress={() => handleRun(item)} disabled={runningId === item.id}>
+                  <Text style={[styles.wfActionText, { color: colors.primary }]}>
+                    {runningId === item.id ? 'Running...' : 'Run'}
+                  </Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => handleDelete(item.id)}>
                   <Text style={[styles.wfActionText, { color: colors.error }]}>Delete</Text>

@@ -7,6 +7,7 @@ import { Header } from '../../components/common/Header';
 import { Input } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
 import { Toast, useToast } from '../../components/common/Toast';
+import { updateUserProfile } from '../../lib/supabase';
 
 export const EditProfileScreen = () => {
   const { colors } = useTheme();
@@ -17,19 +18,25 @@ export const EditProfileScreen = () => {
   const [name, setName] = useState(user?.name || '');
   const [loading, setLoading] = useState(false);
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (name.trim().length < 2) {
       showToast('Name must be at least 2 characters.');
       return;
     }
     setLoading(true);
-    setTimeout(() => {
-      if (user) {
+    try {
+      const updated = await updateUserProfile(name.trim());
+      if (updated) {
+        signIn(updated);
+      } else if (user) {
         signIn({ ...user, name: name.trim() });
       }
+      showToast('Profile updated successfully.');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not update profile.');
+    } finally {
       setLoading(false);
-      showToast('Profile saved successfully.');
-    }, 400);
+    }
   };
 
   return (
@@ -47,7 +54,7 @@ export const EditProfileScreen = () => {
         <Text style={[styles.label, { color: colors.ink }]}>Email / Identifier</Text>
         <View style={[styles.staticCard, { backgroundColor: colors.card, borderColor: colors.line }]}>
           <Text style={[styles.staticText, { color: colors.ink }]}>
-            {user?.email || user?.phone || 'you@example.com'}
+            {user?.email || user?.phone || 'Not set'}
           </Text>
         </View>
 

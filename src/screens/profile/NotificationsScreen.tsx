@@ -1,51 +1,46 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, FlatList } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../hooks/useTheme';
 import { Header } from '../../components/common/Header';
-
-interface NotifItem {
-  id: string;
-  title: string;
-  body: string;
-  time: string;
-  unread: boolean;
-}
-
-const INITIAL_NOTIFICATIONS: NotifItem[] = [
-  { id: '1', title: 'Workflow succeeded', body: 'Daily caption generator finished', time: '2 h ago', unread: true },
-  { id: '2', title: 'Workflow failed', body: 'Hashtag batch hit a provider timeout', time: 'Yesterday', unread: true },
-  { id: '3', title: 'Content saved', body: 'Video script saved to your library', time: '2 days ago', unread: false },
-];
+import { fetchActivities } from '../../lib/db';
 
 export const NotificationsScreen = () => {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const [notifications] = useState(INITIAL_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<any[]>([]);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchActivities(20).then(setNotifications);
+    }, [])
+  );
 
   return (
     <View style={[styles.container, { backgroundColor: colors.bg, paddingTop: insets.top }]}>
       <View style={styles.pad}>
         <Header title="Notifications" showBack />
-        <View style={styles.tagRow}>
-          <Text style={[styles.tag, { borderColor: colors.warning, color: colors.warning }]}>
-            Sample data
-          </Text>
-        </View>
       </View>
 
       <FlatList
         data={notifications}
         keyExtractor={item => item.id}
         contentContainerStyle={styles.list}
+        ListEmptyComponent={
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.line }]}>
+            <Text style={[styles.cardBody, { color: colors.secondary, textAlign: 'center', flex: 1 }]}>
+              No notifications yet. Activity from your workflows and AI studio will appear here.
+            </Text>
+          </View>
+        }
         renderItem={({ item }) => (
           <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.line }]}>
-            {item.unread && <View style={[styles.dot, { backgroundColor: colors.cyan }]} />}
+            {!item.read && <View style={[styles.dot, { backgroundColor: colors.cyan }]} />}
             <View style={{ flex: 1 }}>
               <Text style={[styles.cardTitle, { color: colors.ink }]}>{item.title}</Text>
-              <Text style={[styles.cardBody, { color: colors.secondary }]}>{item.body}</Text>
+              <Text style={[styles.cardBody, { color: colors.secondary }]}>{item.subtitle}</Text>
             </View>
-            <Text style={[styles.cardTime, { color: colors.muted }]}>{item.time}</Text>
           </View>
         )}
       />
@@ -56,16 +51,6 @@ export const NotificationsScreen = () => {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   pad: { paddingHorizontal: 20 },
-  tagRow: { marginTop: 4, marginBottom: 8 },
-  tag: {
-    fontSize: 11,
-    fontWeight: '500',
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 1,
-    alignSelf: 'flex-start',
-  },
   list: { paddingHorizontal: 20, paddingBottom: 40 },
   card: {
     flexDirection: 'row',
@@ -79,5 +64,4 @@ const styles = StyleSheet.create({
   dot: { width: 8, height: 8, borderRadius: 4 },
   cardTitle: { fontSize: 14, fontWeight: '600' },
   cardBody: { fontSize: 12, marginTop: 2 },
-  cardTime: { fontSize: 12 },
 });

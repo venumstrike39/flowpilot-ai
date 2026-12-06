@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackParamList } from '../../navigation/AppNavigator';
 import { useTheme } from '../../hooks/useTheme';
 import { getAIChatResponse } from '../../lib/ai';
+import { createConversation, fetchMessages, saveMessage } from '../../lib/db';
 
 type Route = RouteProp<RootStackParamList, 'Chat'>;
 
@@ -24,24 +25,41 @@ export const ChatScreen = () => {
   const route = useRoute<Route>();
   const insets = useSafeAreaInsets();
 
+  const [convoId, setConvoId] = useState<string | null>(route.params?.id || null);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const flatRef = useRef<FlatList>(null);
 
-  // If user passed a prompt from HomeScreen, automatically send it
   useEffect(() => {
-    if (route.params?.title) {
+    if (route.params?.id) {
+      setConvoId(route.params.id);
+      fetchMessages(route.params.id).then(rows => {
+        setMessages(rows.map(r => ({ id: r.id, role: r.role, text: r.text })));
+      });
+    } else if (route.params?.title) {
       handlePromptInitial(route.params.title);
     }
-  }, [route.params?.title]);
+  }, [route.params?.id, route.params?.title]);
+
+  const ensureConvoId = async (firstMessage: string): Promise<string | null> => {
+    if (convoId) return convoId;
+    const newId = await createConversation(firstMessage, firstMessage);
+    if (newId) setConvoId(newId);
+    return newId;
+  };
 
   const handlePromptInitial = async (initialText: string) => {
     const userMsg: Msg = { id: Date.now().toString(), role: 'user', text: initialText };
     setMessages([userMsg]);
     setLoading(true);
     try {
+      const cid = await ensureConvoId(initialText);
+      if (cid) await saveMessage(cid, 'user', initialText);
+
       const reply = await getAIChatResponse(initialText, []);
+      if (cid) await saveMessage(cid, 'assistant', reply);
+
       const aiMsg: Msg = { id: (Date.now() + 1).toString(), role: 'assistant', text: reply };
       setMessages(prev => [...prev, aiMsg]);
     } catch {
@@ -65,8 +83,13 @@ export const ChatScreen = () => {
     setLoading(true);
 
     try {
+      const cid = await ensureConvoId(textToSend);
+      if (cid) await saveMessage(cid, 'user', textToSend);
+
       const history = messages.map(m => ({ role: m.role, text: m.text }));
       const reply = await getAIChatResponse(textToSend, history);
+      if (cid) await saveMessage(cid, 'assistant', reply);
+
       const aiMsg: Msg = { id: (Date.now() + 1).toString(), role: 'assistant', text: reply };
       setMessages(prev => [...prev, aiMsg]);
     } catch {
@@ -89,7 +112,6 @@ export const ChatScreen = () => {
       keyboardVerticalOffset={0}
     >
       <View style={[styles.container, { backgroundColor: colors.bg }]}>
-        {/* Header */}
         <View style={[styles.header, { paddingTop: insets.top + 8, backgroundColor: colors.bg, borderBottomColor: colors.line }]}>
           <TouchableOpacity
             style={[styles.backBtn, { backgroundColor: colors.card }]}
@@ -102,13 +124,12 @@ export const ChatScreen = () => {
           </Text>
           <TouchableOpacity
             style={[styles.newBtn, { backgroundColor: colors.primary }]}
-            onPress={() => setMessages([])}
+            onPress={() => { setConvoId(null); setMessages([]); }}
           >
             <Ionicons name="add" size={20} color="#fff" />
           </TouchableOpacity>
         </View>
 
-        {/* Messages */}
         <FlatList
           ref={flatRef}
           data={messages}
@@ -143,11 +164,10 @@ export const ChatScreen = () => {
               <View style={[styles.bubble, styles.aiBubble, { backgroundColor: colors.card, borderColor: colors.line, width: 80, alignItems: 'center' }]}>
                 <ActivityIndicator size="small" color={colors.primary} />
               </View>
-            ) : null
+            ) : undefined
           }
         />
 
-        {/* Input bar */}
         <View style={[styles.inputBar, { backgroundColor: colors.bg, paddingBottom: insets.bottom + 8, borderTopColor: colors.line }]}>
           <TextInput
             style={[styles.input, { backgroundColor: colors.card, borderColor: colors.line, color: colors.ink }]}
